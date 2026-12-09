@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Auto-Complete Simulator</title>
+<style>
+  :root { color-scheme: light; --ink:#202d27; --green:#256448; --line:#d7ded6; --muted:#526158; font:16px/1.55 "DM Sans",system-ui,sans-serif; color:var(--ink); background:#f5f6f0; }
+  * { box-sizing:border-box; }
+  body { margin:0; }
+  main { max-width:1120px; margin:auto; padding:clamp(24px,5vw,70px) 24px; }
+  header { margin-bottom:32px; padding-bottom:26px; border-bottom:1px solid #bcc9bc; }
+  h1,h2,p { margin:0; }
+  h1 { font:500 clamp(2.3rem,5vw,4rem)/1.08 "STIX Two Text",Georgia,serif; letter-spacing:-.05em; margin:12px 0; }
+  .mark { display:inline-grid; place-items:center; background:var(--green); color:white; border-radius:9px; width:40px; height:36px; font:bold 21px monospace; }
+  p, label { color:var(--muted); }
+  .workspace { display:grid; grid-template-columns:minmax(0,.95fr) minmax(0,1.2fr); gap:18px; }
+  section { background:#fff; border:1px solid var(--line); border-radius:14px; padding:clamp(18px,2.5vw,30px); }
+  h2 { display:flex; align-items:center; flex-wrap:wrap; gap:10px; font-size:1.23rem; letter-spacing:-.035em; margin-bottom:6px; }
+  .step { font:600 .76rem monospace; letter-spacing:0; color:var(--green); background:#edf3e9; border-radius:5px; padding:5px 7px; }
+  section p,label { font-size:.9rem; }
+  ol { margin:20px 0 0; padding:0; list-style:none; counter-reset:example; }
+  li { counter-increment:example; display:flex; align-items:baseline; gap:14px; border-bottom:1px solid #e3e7df; padding:13px 0; font: .92rem/1.5 "IBM Plex Mono",ui-monospace,monospace; }
+  li::before { content:counter(example,decimal-leading-zero); font-size:.75rem; color:#667568; }
+  label { display:block; font-weight:650; margin:17px 0 6px; }
+  input { width:100%; border:1px solid #a6b8aa; border-radius:7px; padding:12px; color:var(--ink); background:#fafcf8; font:1.05rem/1.45 ui-monospace,monospace; }
+  :focus-visible { outline:3px solid #39835e; outline-offset:2px; }
+  .results { display:grid; gap:7px; margin-top:14px; }
+  button { display:grid; grid-template-columns:minmax(0,1fr) 23% 4.4ch 1ch; align-items:center; gap:14px; padding:9px 12px; text-align:left; border:1px solid var(--line); border-radius:7px; color:var(--ink); background:white; font:inherit; cursor:pointer; }
+  button:hover { border-color:var(--green); background:#f0f6ed; }
+  .track { background:#e6ece3; height:5px; border-radius:5px; overflow:hidden; }
+  .fill { display:block; height:100%; background:#5b8964; }
+  .percent,.arrow { color:var(--green); text-align:right; font: .88rem ui-monospace,monospace; }
+  .tokens { grid-column:1/-1; }
+  dl { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin:16px 0 0; }
+  dl div { padding:14px 18px; background:#f3f5ef; border-radius:8px; }
+  dl div:last-child { background:#e1eedf; color:#204c34; }
+  dt { font-size:.85rem; font-weight:600; }
+  dd { margin:3px 0 0; font:500 2rem/1.2 ui-monospace,monospace; }
+  @media (max-width:750px) { .workspace { grid-template-columns:1fr; } main { padding:26px 14px; } dl { gap:6px; } dl div { padding:10px; } }
+</style>
+</head>
+<body>
+<main>
+  <header><span class="mark" aria-hidden="true">›_</span><h1>AI Auto-Complete Simulator</h1><p>Explore how a few examples can predict the next word in a sentence.</p></header>
+  <div class="workspace">
+    <section aria-labelledby="training">
+      <h2 id="training"><span class="step" aria-hidden="true">01</span> Training data</h2>
+      <p>These five sentences are the simulator’s entire dataset.</p>
+      <ol id="examples">
+        <li>Hi, how are you doing?</li>
+        <li>Hi, how are things going?</li>
+        <li>Hi, how are you feeling today?</li>
+        <li>Hi, how are your classes going?</li>
+        <li>Hi, how are you today?</li>
+      </ol>
+    </section>
+    <section aria-labelledby="prediction">
+      <h2 id="prediction"><span class="step" aria-hidden="true">02</span> Next-word prediction</h2>
+      <p>Choose a word below. Its percentage shows how often it comes next in matching examples.</p>
+      <label for="phrase">Your sentence</label>
+      <input id="phrase" value="Hi, how are" placeholder="Start with Hi" autocomplete="off" spellcheck="false">
+      <div id="results" class="results" aria-live="polite"></div>
+      <template id="option">
+        <button type="button">
+          <strong></strong><span class="track" aria-hidden="true"><i class="fill"></i></span>
+          <span class="percent"></span><span class="arrow" aria-hidden="true">↵</span>
+        </button>
+      </template>
+    </section>
+    <section class="tokens" aria-labelledby="counter">
+      <h2 id="counter"><span class="step" aria-hidden="true">03</span> Token counter</h2>
+      <p>Each word counts as one token. Input tokens come from your text. Generated tokens come from suggestions you select.</p>
+      <dl>
+        <div><dt>Input tokens</dt><dd id="typed">3</dd></div>
+        <div><dt>Generated tokens</dt><dd id="generated">0</dd></div>
+        <div><dt>Total tokens used</dt><dd id="total">3</dd></div>
+      </dl>
+    </section>
+  </div>
+</main>
+<script>
+  const byId = id => document.getElementById(id);
+  const phrase = byId("phrase"), results = byId("results");
+  const dataset = Array.from(byId("examples").children, line => line.textContent.split(" "));
+  const words = text => [...text.matchAll(/[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*/gu)];
+  const normalize = word => word.toLowerCase().replace(/[?,]/g, "");
+  let suggested = new Map(); // Character positions of generated words in the current sentence.
+  let lastLength = phrase.value.length, editStart = 0;
+
+  function appendWord(word) {
+    const text = phrase.value.trimEnd();
+    const prefix = text ? text + " " : "";
+    phrase.value = prefix + word;
+    suggested.set(prefix.length, words(word)[0][0]);
+    lastLength = phrase.value.length;
+    phrase.focus();
+    phrase.setSelectionRange(lastLength, lastLength);
+    render();
+  }
+
+  function render() {
+    const tokens = words(phrase.value);
+    const prefix = tokens.map(token => token[0].toLowerCase());
+    const matches = dataset.filter(line => prefix.every((word, i) => i < line.length && normalize(line[i]) === word));
+    const next = matches.map(line => line[prefix.length]).filter(Boolean);
+    const counts = new Map();
+    for (const word of next) counts.set(word, (counts.get(word) || 0) + 1);
+    const ranked = [...counts].sort((a, b) => b[1] - a[1]).slice(0, 4);
+    results.replaceChildren();
+    for (const [word, count] of ranked) {
+      const button = byId("option").content.firstElementChild.cloneNode(true);
+      const percent = Math.round(100 * count / next.length) + "%";
+      button.querySelector("strong").textContent = word;
+      button.querySelector(".percent").textContent = percent;
+      button.querySelector(".fill").style.width = percent;
+      button.onclick = () => appendWord(word);
+      results.append(button);
+    }
+    if (!next.length) {
+      const message = document.createElement("p");
+      message.textContent = matches.length ? "Sentence complete. Try another training example." : "No matching example. Try the opening words of a training sentence.";
+      results.append(message);
+    }
+    byId("typed").textContent = tokens.length - suggested.size;
+    byId("generated").textContent = suggested.size;
+    byId("total").textContent = tokens.length;
+  }
+
+  // Keep suggestions on either side of a manual edit, shifting their positions as needed.
+  phrase.addEventListener("beforeinput", () => { editStart = phrase.selectionStart; });
+  phrase.addEventListener("input", () => {
+    const caret = phrase.selectionStart, shift = phrase.value.length - lastLength;
+    const kept = new Map();
+    for (const match of words(phrase.value)) {
+      const word = match[0], index = match.index;
+      const beforeEdit = index + word.length <= Math.min(editStart, caret);
+      const oldIndex = beforeEdit ? index : index - shift;
+      if ((beforeEdit || index >= caret) && suggested.get(oldIndex) === word) kept.set(index, word);
+    }
+    suggested = kept;
+    lastLength = phrase.value.length;
+    render();
+  });
+  render();
+</script>
+</body>
+</html>
